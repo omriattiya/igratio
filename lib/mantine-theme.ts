@@ -103,26 +103,11 @@ export const theme = createTheme({
         },
       },
     },
-    Menu: {
-      styles: {
-        dropdown: {
-          background: "var(--bg-soft)",
-          border: "1px solid var(--line)",
-          boxShadow: "var(--shadow-sm)",
-        },
-      },
-    },
     Switch: {
       defaultProps: { color: "brand", withThumbIndicator: false },
     },
-    Checkbox: {
-      defaultProps: { color: "brand", radius: "xs" },
-    },
     Alert: {
       defaultProps: { radius: "md", variant: "light" },
-    },
-    Badge: {
-      defaultProps: { radius: "xl" },
     },
   },
 });

@@ -2,8 +2,16 @@
 
 import { useMemo, useState } from "react";
 import { Tabs } from "@mantine/core";
-import { TrendingDown, TrendingUp } from "lucide-react";
+import {
+  ArrowLeftRight,
+  History,
+  TrendingDown,
+  TrendingUp,
+  UserPlus,
+  UserX,
+} from "lucide-react";
 import { AccountList } from "@/components/AccountList";
+import { CategoryTabs, type Category } from "@/components/CategoryTabs";
 import { ExportChanges } from "@/components/ExportChanges";
 import { FollowActivityChart } from "@/components/FollowActivityChart";
 import type { ResultData } from "@/hooks/useAnalyzerState";
@@ -87,14 +95,25 @@ export function AnalyzerResults({ data, trackSnapshots, onStorageError }: Analyz
   const repeated =
     a.followingCount - a.followingUnique + (a.followersCount - a.followersUnique);
 
-  const tabs = [
-    { value: "notBack", label: messages.tabs.notBack, short: messages.tabs.notBackShort, count: notBack },
-    { value: "youDont", label: messages.tabs.youDont, short: messages.tabs.youDontShort, count: a.theyFollowYouDont.length },
-    { value: "mutual", label: messages.tabs.mutual, short: messages.tabs.mutual, count: a.mutuals.length },
-    ...(trackSnapshots
-      ? [{ value: "changes", label: messages.tabs.changes, short: messages.tabs.changes, count: null }]
-      : []),
+  const categories: Category[] = [
+    { value: "notBack", label: messages.tabs.notBack, count: notBack, icon: UserX, tone: "var(--warning)" },
+    { value: "youDont", label: messages.tabs.youDont, count: a.theyFollowYouDont.length, icon: UserPlus, tone: "var(--brand)" },
+    { value: "mutual", label: messages.tabs.mutual, count: a.mutuals.length, icon: ArrowLeftRight, tone: "var(--success)" },
   ];
+  if (trackSnapshots) {
+    categories.push({
+      value: "changes",
+      label: messages.tabs.changes,
+      count: activeDiff
+        ? activeDiff.followersRemoved.length +
+          activeDiff.followersAdded.length +
+          activeDiff.followingRemoved.length +
+          activeDiff.followingAdded.length
+        : null,
+      icon: History,
+      tone: "var(--violet)",
+    });
+  }
 
   return (
     <>
@@ -135,31 +154,21 @@ export function AnalyzerResults({ data, trackSnapshots, onStorageError }: Analyz
         <p className="text-xs text-[var(--text-muted)]">{t(copy.duplicateRows, { count: repeated })}</p>
       )}
 
-      <div className="surface-panel px-4 pt-2 pb-4 sm:px-5">
-        <Tabs value={activeTab} onChange={(v) => v && setTab(v)} keepMounted={false}>
-          <Tabs.List className="!flex-nowrap overflow-x-auto">
-            {tabs.map((item) => (
-              <Tabs.Tab key={item.value} value={item.value} className="!px-2.5 !py-3 font-semibold whitespace-nowrap sm:!px-3.5">
-                <span className="md:hidden">{item.short}</span>
-                <span className="hidden md:inline">
-                  {item.label}
-                  {item.count === null ? "" : ` · ${item.count}`}
-                </span>
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
+      <div className="surface-panel p-3 sm:p-4">
+        <Tabs variant="unstyled" value={activeTab} onChange={(v) => v && setTab(v)} keepMounted={false}>
+          <CategoryTabs categories={categories} />
 
-          <Tabs.Panel value="notBack" pt="md">
+          <Tabs.Panel value="notBack" pt="md" className="panel-enter">
             <AccountList usernames={a.youFollowTheyDont} markNew={markNew} review={{ kept, setKeep }} />
           </Tabs.Panel>
-          <Tabs.Panel value="youDont" pt="md">
+          <Tabs.Panel value="youDont" pt="md" className="panel-enter">
             <AccountList usernames={a.theyFollowYouDont} markNew={markNew} />
           </Tabs.Panel>
-          <Tabs.Panel value="mutual" pt="md">
+          <Tabs.Panel value="mutual" pt="md" className="panel-enter">
             <AccountList usernames={a.mutuals} markNew={markNew} />
           </Tabs.Panel>
           {trackSnapshots && (
-            <Tabs.Panel value="changes" pt="md">
+            <Tabs.Panel value="changes" pt="md" className="panel-enter">
               <ExportChanges diff={activeDiff} />
             </Tabs.Panel>
           )}

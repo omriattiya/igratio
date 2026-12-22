@@ -26,17 +26,6 @@ export type ExportDiffBaseline = {
   exportDiff?: ExportDiff;
 };
 
-export function countExportChanges(diff: ExportDiff | null | undefined): number {
-  if (!diff?.hadBaseline) return 0;
-  return (
-    diff.followingAdded.length +
-    diff.followingRemoved.length +
-    diff.followersAdded.length +
-    diff.followersRemoved.length +
-    diff.newUnfollowers.length
-  );
-}
-
 function listsEqual(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {

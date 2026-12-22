@@ -136,10 +136,9 @@
     "duplicateRows": "The export listed some accounts twice ({count} repeated rows, counted once)."
   },
   "tabs": {
+    "label": "Choose a list",
     "notBack": "Don't follow you back",
-    "notBackShort": "Not back",
     "youDont": "You don't follow back",
-    "youDontShort": "You don't",
     "mutual": "Mutual",
     "changes": "Changes"
   },

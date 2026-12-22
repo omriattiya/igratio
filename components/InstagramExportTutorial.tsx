@@ -18,7 +18,6 @@ import {
   getCachedSrc,
   preloadAllTutorialImages,
 } from "@/lib/tutorialImages";
-import { cn } from "@/lib/utils";
 
 const copy = messages.analyzer.exportTutorial;
 const steps = copy.steps;
@@ -158,7 +157,7 @@ export function InstagramExportTutorial() {
                   href={quickStart.skipLink.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={cn(TUTORIAL_LINK_CLASS, "block text-sm")}
+                  className={`${TUTORIAL_LINK_CLASS} block text-sm`}
                   onClick={() => setStep(stepIndexFromNumber(quickStart.skipToStep))}
                 >
                   {quickStart.skipLink.label}
@@ -224,10 +223,9 @@ export function InstagramExportTutorial() {
               onClick={() => setStep(i)}
             >
               <span
-                className={cn(
-                  "h-2 rounded-full transition-all duration-200 [transition-timing-function:var(--ease-out-expo)]",
-                  i === step ? "w-5 bg-[var(--brand)]" : "w-2 bg-[var(--line-strong)]",
-                )}
+                className={`h-2 rounded-full transition-all duration-200 [transition-timing-function:var(--ease-out-expo)] ${
+                  i === step ? "w-5 bg-[var(--brand)]" : "w-2 bg-[var(--line-strong)]"
+                }`}
               />
             </UnstyledButton>
           ))}

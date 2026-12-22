@@ -2,13 +2,26 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, NativeSelect, Progress, SegmentedControl, TextInput } from "@mantine/core";
-import { Search } from "lucide-react";
+import { BookmarkCheck, List, ListTodo, Search, type LucideIcon } from "lucide-react";
 import { AccountRow } from "@/components/AccountRow";
 import { messages, t } from "@/lib/i18n";
 
 const PAGE_SIZE = 50;
 
 type Filter = "toReview" | "kept" | "all";
+
+/** Matches the row-leave animation in globals.css. */
+const LEAVE_MS = 220;
+
+function FilterLabel({ icon: Icon, label, count }: { icon: LucideIcon; label: string; count: number }) {
+  return (
+    <span className="flex items-center justify-center gap-1.5 font-semibold">
+      <Icon className="size-4 shrink-0 max-sm:hidden" aria-hidden />
+      {label}
+      <span className="filter-count">{count}</span>
+    </span>
+  );
+}
 
 type AccountListProps = {
   usernames: string[];
@@ -26,6 +39,7 @@ export function AccountList({ usernames, markNew, review }: AccountListProps) {
   const [sort, setSort] = useState<"new" | "az">("new");
   const [filter, setFilter] = useState<Filter>("toReview");
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [leaving, setLeaving] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const focusIndex = useRef<number | null>(null);
   const copy = messages.list;
@@ -55,6 +69,21 @@ export function AccountList({ usernames, markNew, review }: AccountListProps) {
     focusIndex.current = null;
   }, [matches]);
 
+  const toggleKeep = (username: string, keep: boolean, index: number) => {
+    const commit = () => {
+      focusIndex.current = index;
+      review!.setKeep(username, keep);
+      setLeaving(null);
+    };
+    // Under "All" the row stays put, so there is nothing to animate out.
+    if (filter === "all" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      commit();
+      return;
+    }
+    setLeaving(username);
+    window.setTimeout(commit, LEAVE_MS);
+  };
+
   if (usernames.length === 0) {
     return <p className="py-4 text-[var(--text-soft)]">{copy.empty}</p>;
   }
@@ -78,16 +107,18 @@ export function AccountList({ usernames, markNew, review }: AccountListProps) {
             />
           </div>
           <SegmentedControl
-            className="self-start"
+            size="md"
+            classNames={{ root: "filter-control", indicator: "filter-indicator", label: "filter-label" }}
+            className="self-stretch sm:self-start"
             value={filter}
             onChange={(v) => {
               setFilter(v as Filter);
               setLimit(PAGE_SIZE);
             }}
             data={[
-              { value: "toReview", label: `${copy.toReview} · ${usernames.length - keptCount}` },
-              { value: "kept", label: `${copy.kept} · ${keptCount}` },
-              { value: "all", label: `${copy.all} · ${usernames.length}` },
+              { value: "toReview", label: <FilterLabel icon={ListTodo} label={copy.toReview} count={usernames.length - keptCount} /> },
+              { value: "kept", label: <FilterLabel icon={BookmarkCheck} label={copy.kept} count={keptCount} /> },
+              { value: "all", label: <FilterLabel icon={List} label={copy.all} count={usernames.length} /> },
             ]}
           />
         </>
@@ -138,6 +169,7 @@ export function AccountList({ usernames, markNew, review }: AccountListProps) {
                 key={u}
                 username={u}
                 isNew={markNew?.has(u)}
+                leaving={leaving === u}
                 action={
                   review && (
                     <Button
@@ -145,10 +177,8 @@ export function AccountList({ usernames, markNew, review }: AccountListProps) {
                       variant={isKept ? "light" : "default"}
                       className="!h-10 shrink-0 !px-3"
                       aria-label={`${isKept ? copy.undo : copy.keep} ${u}`}
-                      onClick={() => {
-                        focusIndex.current = index;
-                        review.setKeep(u, !isKept);
-                      }}
+                      disabled={leaving !== null}
+                      onClick={() => toggleKeep(u, !isKept, index)}
                     >
                       {isKept ? copy.undo : copy.keep}
                     </Button>

@@ -7,13 +7,15 @@ type AccountRowProps = {
   username: string;
   isNew?: boolean;
   note?: string;
+  /** Plays the exit animation before the row is removed. */
+  leaving?: boolean;
   action?: ReactNode;
 };
 
-export function AccountRow({ username, isNew, note, action }: AccountRowProps) {
+export function AccountRow({ username, isNew, note, leaving, action }: AccountRowProps) {
   const initial = (username.match(/[a-z0-9]/i)?.[0] ?? "@").toUpperCase();
   return (
-    <li className="flex items-center gap-2 border-b border-[var(--line)] py-2.5 last:border-b-0 sm:gap-3">
+    <li className={`account-row flex items-center gap-2 border-b border-[var(--line)] px-2 py-2.5 last:border-b-0 sm:gap-3 ${leaving ? "account-row-leaving" : ""}`}>
       <span
         className="hidden size-8 shrink-0 items-center sm:flex justify-center rounded-full bg-[var(--line)] text-sm font-bold"
         aria-hidden
@@ -44,7 +46,7 @@ export function AccountRow({ username, isNew, note, action }: AccountRowProps) {
         aria-label={t(messages.list.openLabel, { username })}
       >
         <span className="mr-1.5 hidden sm:inline">{messages.list.open}</span>
-        <ExternalLink className="size-4" aria-hidden />
+        <ExternalLink className="external-icon size-4" aria-hidden />
       </Button>
     </li>
   );

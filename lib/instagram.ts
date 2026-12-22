@@ -137,11 +137,6 @@ export function analyzeFollowingFollowers(
   };
 }
 
-export async function readJsonFile(file: File): Promise<unknown> {
-  const text = await file.text();
-  return JSON.parse(text) as unknown;
-}
-
 export type TimestampedUser = {
   username: string;
   timestamp: number;

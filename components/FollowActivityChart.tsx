@@ -123,7 +123,7 @@ export function FollowActivityChart({
                   {SERIES.map((s) => (
                     <span
                       key={s.key}
-                      className="relative w-1/2 max-w-6 rounded-t"
+                      className="chart-bar relative w-1/2 max-w-6 rounded-t"
                       style={{ height: `${(d[s.key] / max) * 88}%`, background: s.color }}
                     >
                       <span className="absolute bottom-full left-1/2 hidden -translate-x-1/2 text-[11px] tabular-nums text-[var(--text-soft)] sm:block">

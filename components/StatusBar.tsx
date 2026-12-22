@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button, Modal, Switch } from "@mantine/core";
+import { InstagramExportTutorial } from "@/components/InstagramExportTutorial";
 import { messages, t } from "@/lib/i18n";
 
 type StatusBarProps = {
@@ -42,6 +43,7 @@ export function StatusBar({
           <Button variant="gradient" c="var(--brand-contrast)" loading={busy} onClick={onAddExport}>
             {copy.addNewer}
           </Button>
+          <InstagramExportTutorial />
           <Button variant="default" onClick={() => setConfirming(true)}>
             {copy.deleteData}
           </Button>
