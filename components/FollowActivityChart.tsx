@@ -1,347 +1,176 @@
 "use client";
 
-import {
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
-import { Box, Button, Group, Text } from "@mantine/core";
-import { Chart } from "react-charts";
-import type { AxisOptions } from "react-charts";
-import { TrendingUp, ZoomIn, ZoomOut } from "lucide-react";
+import { useMemo, useState } from "react";
+import { SegmentedControl, Tooltip } from "@mantine/core";
 import type { TimestampedUser } from "@/lib/instagram";
-import { messages } from "@/lib/i18n";
+import { messages, t } from "@/lib/i18n";
 
-type DateDatum = {
-  date: Date;
-  count: number;
-};
+type Range = "months" | "quarters" | "years";
 
-type FollowActivityChartProps = {
-  followerTimestamps: TimestampedUser[];
-  followingTimestamps: TimestampedUser[];
-};
-
-type DateRange = { min: Date; max: Date } | null;
-
-function aggregateByMonth(users: TimestampedUser[]): DateDatum[] {
-  const buckets = new Map<string, number>();
-
-  for (const { timestamp } of users) {
-    const d = new Date(timestamp * 1000);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    buckets.set(key, (buckets.get(key) ?? 0) + 1);
-  }
-
-  return [...buckets.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, count]) => {
-      const [year, month] = key.split("-").map(Number);
-      return { date: new Date(year!, month! - 1, 1), count };
-    });
-}
-
-function accumulate(data: DateDatum[]): DateDatum[] {
-  let total = 0;
-  return data.map((d) => {
-    total += d.count;
-    return { date: d.date, count: total };
-  });
-}
-
-function lerp(t: number, min: Date, max: Date): Date {
-  return new Date(min.getTime() + t * (max.getTime() - min.getTime()));
-}
+type Bucket = { key: number; label: string; full: string; followers: number; following: number };
 
 const copy = messages.chart;
+
+/** Darker steps than the UI accents, so the pair stays apart for colorblind readers. */
+const SERIES = [
+  { key: "followers", label: copy.followers, color: "#0284c7" },
+  { key: "following", label: copy.following, color: "#8b5cf6" },
+] as const;
+
+function bucketKey(timestamp: number, range: Range): number {
+  const d = new Date(timestamp * 1000);
+  if (range === "years") return d.getFullYear();
+  if (range === "quarters") return d.getFullYear() * 4 + Math.floor(d.getMonth() / 3);
+  return d.getFullYear() * 12 + d.getMonth();
+}
+
+function bucketLabels(key: number, range: Range): { label: string; full: string } {
+  if (range === "years") return { label: `’${String(key).slice(2)}`, full: String(key) };
+  if (range === "quarters") {
+    const year = Math.floor(key / 4);
+    const quarter = `Q${(key % 4) + 1}`;
+    return { label: `${quarter} ’${String(year).slice(2)}`, full: `${quarter} ${year}` };
+  }
+  const date = new Date(Math.floor(key / 12), key % 12, 1);
+  return {
+    label: date.toLocaleDateString("en-US", { month: "short" }),
+    full: date.toLocaleDateString("en-US", { month: "long", year: "numeric" }),
+  };
+}
+
+/** Month labels carry the year on the first column and every January. */
+function withYear(label: string, key: number, index: number): string {
+  if (index > 0 && key % 12 !== 0) return label;
+  return `${label} ’${String(Math.floor(key / 12)).slice(2)}`;
+}
+
+function buildBuckets(
+  followers: TimestampedUser[],
+  following: TimestampedUser[],
+  range: Range,
+): Bucket[] {
+  const count = (rows: TimestampedUser[]) => {
+    const map = new Map<number, number>();
+    for (const { timestamp } of rows) {
+      const key = bucketKey(timestamp, range);
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  };
+  const a = count(followers);
+  const b = count(following);
+  const keys = [...a.keys(), ...b.keys()];
+  if (keys.length === 0) return [];
+  const last = Math.max(...keys);
+  const first = range === "years" ? Math.min(...keys) : last - 11;
+  return Array.from({ length: last - first + 1 }, (_, i) => {
+    const key = first + i;
+    const { label, full } = bucketLabels(key, range);
+    return {
+      key,
+      label: range === "months" ? withYear(label, key, i) : label,
+      full,
+      followers: a.get(key) ?? 0,
+      following: b.get(key) ?? 0,
+    };
+  });
+}
 
 export function FollowActivityChart({
   followerTimestamps,
   followingTimestamps,
-}: FollowActivityChartProps) {
-  const [zoomRange, setZoomRange] = useState<DateRange>(null);
-  const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(new Set());
-  const [cumulative, setCumulative] = useState(false);
-
-  const [dragStart, setDragStart] = useState<number | null>(null);
-  const [dragEnd, setDragEnd] = useState<number | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  const allData = useMemo(() => {
-    const followersAgg = aggregateByMonth(followerTimestamps);
-    const followingAgg = aggregateByMonth(followingTimestamps);
-    const followersLabel = cumulative ? copy.followersAccum : copy.followersLine;
-    const followingLabel = cumulative ? copy.followingAccum : copy.followingLine;
-    return [
-      {
-        label: followersLabel,
-        data: cumulative ? accumulate(followersAgg) : followersAgg,
-      },
-      {
-        label: followingLabel,
-        data: cumulative ? accumulate(followingAgg) : followingAgg,
-      },
-    ];
-  }, [followerTimestamps, followingTimestamps, cumulative]);
-
-  const fullTimeRange = useMemo(() => {
-    let min = Infinity;
-    let max = -Infinity;
-    for (const series of allData) {
-      for (const d of series.data) {
-        const t = d.date.getTime();
-        if (t < min) min = t;
-        if (t > max) max = t;
-      }
-    }
-    if (!isFinite(min) || !isFinite(max)) return null;
-    return { min: new Date(min), max: new Date(max) };
-  }, [allData]);
-
-  const activeRange = zoomRange ?? fullTimeRange;
-
-  const data = useMemo(() => {
-    const visible = allData.filter((s) => !hiddenSeries.has(s.label));
-    if (!zoomRange) return visible;
-    const zoomed = visible.map((series) => ({
-      ...series,
-      data: series.data.filter(
-        (d) => d.date >= zoomRange.min && d.date <= zoomRange.max,
-      ),
-    }));
-    return zoomed.filter((s) => s.data.length > 0);
-  }, [allData, zoomRange, hiddenSeries]);
-
-  const primaryAxis = useMemo(
-    (): AxisOptions<DateDatum> => ({
-      getValue: (datum) => datum.date,
-      scaleType: "localTime",
-      ...(zoomRange ? { min: zoomRange.min, max: zoomRange.max } : {}),
-    }),
-    [zoomRange],
+}: {
+  followerTimestamps: TimestampedUser[];
+  followingTimestamps: TimestampedUser[];
+}) {
+  const [range, setRange] = useState<Range>("months");
+  const buckets = useMemo(
+    () => buildBuckets(followerTimestamps, followingTimestamps, range),
+    [followerTimestamps, followingTimestamps, range],
   );
-
-  const secondaryAxes = useMemo(
-    (): AxisOptions<DateDatum>[] => [
-      {
-        getValue: (datum) => datum.count,
-        elementType: "line",
-        showDatumElements: "onFocus",
-      },
-    ],
-    [],
-  );
-
-  const seriesColors: Record<string, string> = useMemo(
-    () => ({
-      [copy.followersLine]: "#38bdf8",
-      [copy.followingLine]: "#a78bfa",
-      [copy.followersAccum]: "#38bdf8",
-      [copy.followingAccum]: "#a78bfa",
-    }),
-    [],
-  );
-
-  const toggleSeries = useCallback((label: string) => {
-    setHiddenSeries((prev) => {
-      const next = new Set(prev);
-      if (next.has(label)) next.delete(label);
-      else next.add(label);
-      return next;
-    });
-  }, []);
-
-  const handleResetZoom = useCallback(() => setZoomRange(null), []);
-
-  const toggleCumulative = useCallback(() => {
-    setCumulative((v) => !v);
-    setHiddenSeries(new Set());
-  }, []);
-
-  const xFraction = useCallback(
-    (clientX: number): number => {
-      const el = containerRef.current;
-      if (!el) return 0;
-      const rect = el.getBoundingClientRect();
-      return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    },
-    [],
-  );
-
-  const handlePointerDown = useCallback(
-    (e: ReactPointerEvent) => {
-      if (e.button !== 0) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      const frac = xFraction(e.clientX);
-      setDragStart(frac);
-      setDragEnd(frac);
-    },
-    [xFraction],
-  );
-
-  const handlePointerMove = useCallback(
-    (e: ReactPointerEvent) => {
-      if (dragStart === null) return;
-      setDragEnd(xFraction(e.clientX));
-    },
-    [dragStart, xFraction],
-  );
-
-  const handlePointerUp = useCallback(
-    (e: ReactPointerEvent) => {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-      if (dragStart === null || dragEnd === null || !activeRange) {
-        setDragStart(null);
-        setDragEnd(null);
-        return;
-      }
-      const left = Math.min(dragStart, dragEnd);
-      const right = Math.max(dragStart, dragEnd);
-      setDragStart(null);
-      setDragEnd(null);
-
-      if (right - left < 0.03) return;
-
-      const min = lerp(left, activeRange.min, activeRange.max);
-      const max = lerp(right, activeRange.min, activeRange.max);
-      if (max.getTime() - min.getTime() < 1000 * 60 * 60 * 24 * 7) return;
-
-      const hasVisibleData = allData.some(
-        (s) =>
-          !hiddenSeries.has(s.label) &&
-          s.data.some((d) => d.date >= min && d.date <= max),
-      );
-      if (!hasVisibleData) return;
-
-      setZoomRange({ min, max });
-    },
-    [dragStart, dragEnd, activeRange, allData, hiddenSeries],
-  );
-
-  const handleClick = useCallback((e: ReactMouseEvent) => {
-    e.stopPropagation();
-  }, []);
-
-  const selectionStyle = useMemo(() => {
-    if (dragStart === null || dragEnd === null) return null;
-    const left = Math.min(dragStart, dragEnd);
-    const right = Math.max(dragStart, dragEnd);
-    if (right - left < 0.005) return null;
-    return {
-      left: `${left * 100}%`,
-      width: `${(right - left) * 100}%`,
-    };
-  }, [dragStart, dragEnd]);
-
-  const hasData = allData[0]!.data.length > 0 || allData[1]!.data.length > 0;
-  if (!hasData) return null;
+  if (buckets.length === 0) return null;
+  const max = Math.max(1, ...buckets.flatMap((d) => [d.followers, d.following]));
 
   return (
-    <Box component="section" className="surface-panel-soft" p="md">
-      <Group justify="space-between" mb="md" wrap="nowrap">
-        <Text component="h3" size="sm" fw={600} c="blue.0">
+    <section className="surface-panel p-4 sm:p-5" aria-labelledby="activity-title">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="activity-title" className="font-semibold">
           {copy.title}
-        </Text>
-        <Group gap="xs" wrap="nowrap">
-          <Button
-            type="button"
-            variant={cumulative ? "light" : "subtle"}
-            color={cumulative ? "blue" : "gray"}
-            size="compact-xs"
-            leftSection={<TrendingUp className="size-3.5" />}
-            onClick={toggleCumulative}
-          >
-            {copy.accumulated}
-          </Button>
-          <Text size="xs" c="blue.7">
-            |
-          </Text>
-          {zoomRange ? (
-            <Button
-              type="button"
-              variant="subtle"
-              color="gray"
-              size="compact-xs"
-              leftSection={<ZoomOut className="size-3.5" />}
-              onClick={handleResetZoom}
-            >
-              {copy.resetZoom}
-            </Button>
-          ) : (
-            <Text size="xs" className="inline-flex items-center gap-1.5 text-tertiary-readable">
-              <ZoomIn className="size-3.5" />
-              {copy.dragToZoom}
-            </Text>
-          )}
-        </Group>
-      </Group>
-      {data.length > 0 ? (
-        <Box
-          ref={containerRef}
-          className="relative h-72 w-full select-none"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onClick={handleClick}
-          style={{ touchAction: "none" }}
-        >
-          <Chart
-            options={{
-              data,
-              primaryAxis,
-              secondaryAxes,
-              dark: true,
-              defaultColors: data.map(
-                (s) => seriesColors[s.label] ?? "#38bdf8",
-              ),
-              tooltip: {
-                groupingMode: "primary",
-              },
-            }}
-          />
-          {selectionStyle && (
-            <div
-              className="pointer-events-none absolute inset-y-0 rounded-sm border border-sky-400/50 bg-sky-400/10"
-              style={selectionStyle}
-            />
-          )}
-        </Box>
-      ) : (
-        <Text size="sm" className="flex h-72 items-center justify-center text-tertiary-readable">
-          {copy.allHidden}
-        </Text>
-      )}
-      <Group justify="center" gap="md" mt="sm">
-        {allData.map((series) => {
-          const hidden = hiddenSeries.has(series.label);
-          const color = seriesColors[series.label] ?? "#38bdf8";
+        </h2>
+        <SegmentedControl
+          size="xs"
+          value={range}
+          onChange={(v) => setRange(v as Range)}
+          data={(Object.keys(copy.ranges) as Range[]).map((value) => ({
+            value,
+            label: copy.ranges[value],
+          }))}
+        />
+      </div>
+      <p className="mt-1 text-sm text-[var(--text-muted)]">{copy.note}</p>
+
+      <div className="mt-4 flex items-end gap-0.5 sm:gap-2">
+        {buckets.map((d) => {
+          const description = t(copy.point, {
+            period: d.full,
+            followers: d.followers,
+            following: d.following,
+          });
           return (
-            <Button
-              key={series.label}
-              type="button"
-              variant="subtle"
-              color="gray"
-              size="compact-xs"
-              onClick={() => toggleSeries(series.label)}
-              className={hidden ? "text-blue-400/35" : "text-blue-100"}
-              leftSection={
-                <span
-                  className="inline-block size-2.5 rounded-full transition-opacity"
-                  style={{
-                    backgroundColor: color,
-                    opacity: hidden ? 0.25 : 1,
-                  }}
-                />
-              }
-            >
-              {series.label}
-            </Button>
+            <Tooltip key={d.key} label={description} events={{ hover: true, focus: true, touch: true }}>
+              <button type="button" className="chart-column" aria-label={description}>
+                <span className="flex h-44 items-end justify-center gap-0.5 border-b border-[var(--line-strong)]">
+                  {SERIES.map((s) => (
+                    <span
+                      key={s.key}
+                      className="relative w-1/2 max-w-6 rounded-t"
+                      style={{ height: `${(d[s.key] / max) * 88}%`, background: s.color }}
+                    >
+                      <span className="absolute bottom-full left-1/2 hidden -translate-x-1/2 text-[11px] tabular-nums text-[var(--text-soft)] sm:block">
+                        {d[s.key]}
+                      </span>
+                    </span>
+                  ))}
+                </span>
+                <span className="mt-1 block text-[10px] leading-tight text-[var(--text-muted)] sm:text-xs">
+                  {d.label}
+                </span>
+              </button>
+            </Tooltip>
           );
         })}
-      </Group>
-    </Box>
+      </div>
+
+      <div className="mt-3 flex justify-center gap-4 text-sm">
+        {SERIES.map((s) => (
+          <span key={s.key} className="flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full" style={{ background: s.color }} aria-hidden />
+            {s.label}
+          </span>
+        ))}
+      </div>
+
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer py-1 text-[var(--brand)]">{copy.table}</summary>
+        <table className="mt-2 w-full text-left tabular-nums">
+          <thead>
+            <tr>
+              <th>{copy.period}</th>
+              <th>{copy.followers}</th>
+              <th>{copy.following}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {buckets.map((d) => (
+              <tr key={d.key} className="border-t border-[var(--line)]">
+                <td>{d.full}</td>
+                <td>{d.followers}</td>
+                <td>{d.following}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </section>
   );
 }

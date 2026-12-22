@@ -143,7 +143,7 @@ Geist Sans for UI; Geist Mono only for paths, code, and tabular timestamps. Stic
 
 ## Components
 
-- **Navbar:** sticky, frosted, bottom border; brand mark + wordmark left; icon buttons right (tour, LinkedIn, GitHub).
+- **Navbar:** sticky, frosted, bottom border; brand mark + wordmark left; icon buttons right (LinkedIn, GitHub).
 - **Card:** `--grad-surface`, border, light shadow; optional soft accent header wash for the primary editor card.
 - **Icon button:** 36×36, transparent → soft hover fill + border.
 - **Primary action:** accent-forward (sky/cobalt system); keep existing analyze CTA energy inside the blue family.

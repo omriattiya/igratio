@@ -72,15 +72,14 @@ export function InstagramExportTutorial() {
 
   return (
     <>
-      <UnstyledButton
+      <Button
         type="button"
+        variant="default"
         onClick={open}
-        className={TUTORIAL_LINK_CLASS}
-        data-tour="export-tutorial"
+        leftSection={<BookOpenText className="size-4" aria-hidden />}
       >
-        <BookOpenText className="mr-1 inline-block size-4 align-text-bottom" />
         {copy.trigger}
-      </UnstyledButton>
+      </Button>
       <Modal
         opened={opened}
         onClose={close}
@@ -209,7 +208,7 @@ export function InstagramExportTutorial() {
 
         <Group
           justify="center"
-          gap={6}
+          gap={2}
           className="shrink-0 border-t border-[var(--line)] px-5 py-2.5"
           role="tablist"
           aria-label={copy.stepDotsLabel}
@@ -221,14 +220,16 @@ export function InstagramExportTutorial() {
               role="tab"
               aria-label={t(copy.goToStep, { step: i + 1 })}
               aria-selected={i === step}
-              className={cn(
-                "h-2 rounded-full transition-all duration-200 [transition-timing-function:var(--ease-out-expo)]",
-                i === step
-                  ? "w-5 bg-[var(--brand)]"
-                  : "w-2 bg-[var(--line-strong)] hover:bg-[var(--brand-2)]",
-              )}
+              className="flex h-6 min-w-6 items-center justify-center"
               onClick={() => setStep(i)}
-            />
+            >
+              <span
+                className={cn(
+                  "h-2 rounded-full transition-all duration-200 [transition-timing-function:var(--ease-out-expo)]",
+                  i === step ? "w-5 bg-[var(--brand)]" : "w-2 bg-[var(--line-strong)]",
+                )}
+              />
+            </UnstyledButton>
           ))}
         </Group>
 

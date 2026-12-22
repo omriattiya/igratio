@@ -191,3 +191,16 @@ export async function setLatestSnapshot(snapshot: ListsSnapshot): Promise<void> 
     tx.onerror = () => reject(tx.error ?? new Error("Failed to save snapshot"));
   });
 }
+
+/** Removes every saved list, setting and Keep mark from this browser. */
+export async function clearAllData(): Promise<void> {
+  if (!idbAvailable()) return;
+  const db = await openDb();
+  const stores = [STORE_META, STORE_UNFOLLOWER_OK, STORE_SNAPSHOT];
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(stores, "readwrite");
+    for (const name of stores) tx.objectStore(name).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Failed to delete saved data"));
+  });
+}

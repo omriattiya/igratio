@@ -1,111 +1,82 @@
 "use client";
 
-import { Alert, Box, Code, Stack, Text } from "@mantine/core";
-import { ExportTrackingToggle } from "@/components/ExportChangePanel";
-import { InstagramExportTutorial } from "@/components/InstagramExportTutorial";
-import { ArchiveDropzone } from "@/components/ArchiveDropzone";
+import { useRef } from "react";
+import { Alert } from "@mantine/core";
 import { AnalyzerResults } from "@/components/AnalyzerResults";
-import { AnalyzerLoadStatus } from "@/lib/analyzerLoadStatus";
-import { messages, t } from "@/lib/i18n";
-import { formatSnapshotSavedAt, useAnalyzerState } from "@/hooks/useAnalyzerState";
+import { EmptyState } from "@/components/EmptyState";
+import { StatusBar } from "@/components/StatusBar";
+import { UploadErrorNotice } from "@/components/UploadErrorNotice";
+import { useAnalyzerState } from "@/hooks/useAnalyzerState";
+import { useFileDrop } from "@/hooks/useFileDrop";
+import { messages } from "@/lib/i18n";
 
 export function InstagramAnalyzer() {
   const {
-    state,
-    archiveName,
-    selectedBasenames,
+    data,
+    busy,
+    error,
+    storageError,
+    setStorageError,
     trackSnapshots,
-    lastExportDiff,
-    lastSnapshotSavedAt,
-    indexedDbError,
-    followerTimestamps,
-    followingTimestamps,
-    markNewFromDiff,
-    hasArchive,
-    setIndexedDbError,
-    handleTrackToggle,
-    handleArchiveChange,
+    loadArchive,
+    toggleTracking,
+    deleteData,
   } = useAnalyzerState();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dragging = useFileDrop(loadArchive);
+  const chooseFile = () => inputRef.current?.click();
 
-  const showAlerts =
-    state.status === AnalyzerLoadStatus.Error ||
-    Boolean(indexedDbError && state.status !== AnalyzerLoadStatus.Ready);
+  const errorNotice = error ? (
+    <UploadErrorNotice error={error} hasResults={Boolean(data)} onChoose={chooseFile} />
+  ) : null;
 
   return (
-    <Stack gap="lg" className="mx-auto w-full max-w-4xl self-center">
-      <Box className="surface-panel relative overflow-hidden" data-tour="analyzer-panel">
-        <Box className="surface-card-header px-6 py-5">
-          <Text component="div" size="sm" lh={1.6} className="text-secondary-readable">
-            <InstagramExportTutorial />
-            {messages.analyzer.introAfterLink}{" "}
-            <Code
-              c="var(--text-soft)"
-              bg="var(--bg-inset)"
-              className="border border-[var(--line)] font-mono text-xs"
-            >
-              {messages.analyzer.pathCode}
-            </Code>
-            {messages.analyzer.introAfterCode}
-          </Text>
-        </Box>
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".zip,application/zip,application/x-zip-compressed"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (file) void loadArchive(file);
+        }}
+      />
 
-        <Box className="border-b border-[var(--line)] px-6 py-6">
-          <ArchiveDropzone
-            hasArchive={hasArchive}
-            archiveName={archiveName}
-            selectedBasenames={selectedBasenames}
-            isLoading={state.status === AnalyzerLoadStatus.Loading}
-            onChange={handleArchiveChange}
-          />
-        </Box>
+      <p role="status" className={busy ? "text-sm text-[var(--text-soft)]" : "sr-only"}>
+        {busy ? messages.analyzer.loading : ""}
+      </p>
+      {storageError && <Alert color="yellow">{storageError}</Alert>}
 
-        <Box className="border-b border-[var(--line)] px-6 py-5">
-          <Box data-tour="track-changes">
-            <ExportTrackingToggle
-              enabled={trackSnapshots}
-              onChange={(next) => void handleTrackToggle(next)}
-              disabled={state.status === AnalyzerLoadStatus.Loading}
-            />
-          </Box>
-
-          {trackSnapshots && lastSnapshotSavedAt ? (
-            <Text size="xs" mt="sm" className="tabular-nums text-tertiary-readable">
-              {t(messages.analyzer.exportTracking.lastSaved, {
-                date: formatSnapshotSavedAt(lastSnapshotSavedAt),
-              })}
-            </Text>
-          ) : null}
-        </Box>
-
-        {showAlerts && (
-          <Box className="bg-[color-mix(in_srgb,var(--bg-inset)_55%,transparent)] px-6 py-5">
-            {state.status === AnalyzerLoadStatus.Error && (
-              <Alert color="red">{state.message}</Alert>
-            )}
-
-            {indexedDbError && state.status !== AnalyzerLoadStatus.Ready && (
-              <Alert color="yellow" mt={state.status === AnalyzerLoadStatus.Error ? "md" : undefined}>
-                {indexedDbError}
-              </Alert>
-            )}
-          </Box>
-        )}
-      </Box>
-
-      {state.status === AnalyzerLoadStatus.Ready && (
-        <Stack gap="lg" className="results-enter">
-          <AnalyzerResults
-            analysis={state.analysis}
-            followerTimestamps={followerTimestamps}
-            followingTimestamps={followingTimestamps}
+      {data ? (
+        <>
+          <StatusBar
+            savedAt={data.savedAt}
+            busy={busy}
             trackSnapshots={trackSnapshots}
-            lastExportDiff={lastExportDiff}
-            indexedDbError={indexedDbError}
-            markNewFromDiff={markNewFromDiff}
-            onPersistError={(msg) => setIndexedDbError(msg)}
+            onToggleTracking={toggleTracking}
+            onAddExport={chooseFile}
+            onDelete={deleteData}
           />
-        </Stack>
+          {errorNotice}
+          <div key={data.savedAt} className="results-enter flex flex-col gap-4">
+            <AnalyzerResults
+              data={data}
+              trackSnapshots={trackSnapshots}
+              onStorageError={setStorageError}
+            />
+          </div>
+        </>
+      ) : (
+        <EmptyState busy={busy} errorNotice={errorNotice} onChoose={chooseFile} />
       )}
-    </Stack>
+
+      {dragging && (
+        <div className="drop-overlay" aria-hidden>
+          {messages.analyzer.dropOverlay}
+        </div>
+      )}
+    </div>
   );
 }

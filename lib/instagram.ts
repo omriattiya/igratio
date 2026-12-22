@@ -3,7 +3,7 @@ export type InstagramAnalysis = {
   followersCount: number;
   followingUnique: number;
   followersUnique: number;
-  /** Unique following minus unique followers. */
+  /** Unique followers minus unique following. */
   netDifference: number;
   /** Unique followers ÷ unique following; null if following is 0. */
   followersRatio: number | null;

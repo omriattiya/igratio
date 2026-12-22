@@ -13,13 +13,3 @@ export function t(
       : `{${key}}`
   );
 }
-
-export function duplicateRowsNote(
-  total: number,
-  dupCount: number,
-  copy: Messages["summary"]
-): string {
-  const template =
-    dupCount === 1 ? copy.duplicateRowsOne : copy.duplicateRowsMany;
-  return t(template, { total, dupCount });
-}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   analyzeFollowingFollowers,
   extractUsernamesFromInstagramJson,
@@ -11,229 +11,174 @@ import {
 import { extractFollowGraphFromExportArchive } from "@/lib/exportArchive";
 import { computeExportDiff, type ExportDiff } from "@/lib/exportDiff";
 import {
+  clearAllData,
   getLatestSnapshot,
   getTrackSnapshots,
   setLatestSnapshot,
   setTrackSnapshots,
 } from "@/lib/instagramIndexedDb";
-import { AnalyzerLoadStatus } from "@/lib/analyzerLoadStatus";
 import { messages } from "@/lib/i18n";
 
-export type LoadState =
-  | { status: typeof AnalyzerLoadStatus.Idle }
-  | { status: typeof AnalyzerLoadStatus.Loading }
-  | { status: typeof AnalyzerLoadStatus.Error; message: string }
-  | { status: typeof AnalyzerLoadStatus.Ready; analysis: InstagramAnalysis };
+export type ResultData = {
+  analysis: InstagramAnalysis;
+  followerTimestamps: TimestampedUser[];
+  followingTimestamps: TimestampedUser[];
+  savedAt: string;
+  diff: ExportDiff | null;
+};
 
-function parseJsonTexts(texts: string[]): unknown[] {
-  return texts.map((text) => JSON.parse(text) as unknown);
-}
+export type UploadError = { fileName: string; message: string };
 
-export function formatSnapshotSavedAt(iso: string): string {
-  try {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleString(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
-  } catch {
-    return iso;
+function readLists(texts: string[]) {
+  const usernames: string[] = [];
+  const timestamps: TimestampedUser[] = [];
+  for (const text of texts) {
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error(messages.analyzer.errors.parseFailed);
+    }
+    usernames.push(...extractUsernamesFromInstagramJson(json));
+    timestamps.push(...extractTimestampedUsersFromInstagramJson(json));
   }
+  return { usernames, timestamps };
 }
 
 export function useAnalyzerState() {
-  const [archiveName, setArchiveName] = useState<string | null>(null);
-  const [selectedBasenames, setSelectedBasenames] = useState<string[]>([]);
-  const [state, setState] = useState<LoadState>({ status: AnalyzerLoadStatus.Idle });
+  const [data, setData] = useState<ResultData | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<UploadError | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
   const [trackSnapshots, setTrackSnapshotsState] = useState(true);
-  const [lastExportDiff, setLastExportDiff] = useState<ExportDiff | null>(null);
-  const [lastSnapshotSavedAt, setLastSnapshotSavedAt] = useState<string | null>(null);
-  const [indexedDbError, setIndexedDbError] = useState<string | null>(null);
-  const [followerTimestamps, setFollowerTimestamps] = useState<TimestampedUser[]>([]);
-  const [followingTimestamps, setFollowingTimestamps] = useState<TimestampedUser[]>([]);
+  const busyRef = useRef(false);
+  const uploadedRef = useRef(false);
 
   useEffect(() => {
     void (async () => {
       const enabled = await getTrackSnapshots();
       setTrackSnapshotsState(enabled);
       const snap = await getLatestSnapshot();
-      if (enabled) {
-        setLastSnapshotSavedAt(snap?.savedAt ?? null);
-      }
-      if (snap) {
-        const analysis =
-          snap.analysis ??
-          (snap.following.length > 0 && snap.followers.length > 0
-            ? analyzeFollowingFollowers(snap.following, snap.followers)
-            : null);
-        if (analysis) {
-          setState({ status: AnalyzerLoadStatus.Ready, analysis });
-          if (snap.followerTimestamps) setFollowerTimestamps(snap.followerTimestamps);
-          if (snap.followingTimestamps) setFollowingTimestamps(snap.followingTimestamps);
-          if (enabled && snap.exportDiff?.hadBaseline) {
-            setLastExportDiff(snap.exportDiff);
-          }
-        }
-      }
+      // A file chosen while we were reading storage wins over the saved one.
+      if (!snap || uploadedRef.current) return;
+      const analysis =
+        snap.analysis ??
+        (snap.following.length > 0 && snap.followers.length > 0
+          ? analyzeFollowingFollowers(snap.following, snap.followers)
+          : null);
+      if (!analysis) return;
+      setData({
+        analysis,
+        followerTimestamps: snap.followerTimestamps ?? [],
+        followingTimestamps: snap.followingTimestamps ?? [],
+        savedAt: snap.savedAt,
+        diff: snap.exportDiff ?? null,
+      });
     })();
   }, []);
 
-  const markNewFromDiff = useMemo(() => {
-    if (!trackSnapshots || !lastExportDiff?.hadBaseline) return null;
-    const next = new Set<string>();
-    for (const u of lastExportDiff.followingAdded) next.add(u);
-    for (const u of lastExportDiff.followersAdded) next.add(u);
-    for (const u of lastExportDiff.newUnfollowers) next.add(u);
-    return next;
-  }, [trackSnapshots, lastExportDiff]);
+  /** A failed upload leaves the current results in place. */
+  const loadArchive = useCallback(
+    async (file: File) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      uploadedRef.current = true;
+      setBusy(true);
+      setError(null);
 
-  const handleTrackToggle = useCallback(async (enabled: boolean) => {
-    const previous = trackSnapshots;
+      try {
+        const extracted = await extractFollowGraphFromExportArchive(file);
+        const following = readLists(extracted.followingJsonTexts);
+        const followers = readLists(extracted.followersJsonTexts);
+        if (following.usernames.length === 0 || followers.usernames.length === 0) {
+          throw new Error(messages.analyzer.errors.noUsernames);
+        }
+
+        const analysis = analyzeFollowingFollowers(following.usernames, followers.usernames);
+        const followingSet = new Set(following.usernames);
+        const followersSet = new Set(followers.usernames);
+        const uniqueFollowing = [...followingSet].sort();
+        const uniqueFollowers = [...followersSet].sort();
+        const savedAt = new Date().toISOString();
+        let diff: ExportDiff | null = null;
+
+        try {
+          if (trackSnapshots) {
+            diff = computeExportDiff(
+              await getLatestSnapshot(),
+              followingSet,
+              followersSet,
+              analysis,
+              uniqueFollowing,
+              uniqueFollowers,
+            );
+          }
+          await setLatestSnapshot({
+            following: uniqueFollowing,
+            followers: uniqueFollowers,
+            savedAt,
+            analysis,
+            followerTimestamps: followers.timestamps,
+            followingTimestamps: following.timestamps,
+            exportDiff: diff?.hadBaseline ? diff : undefined,
+          });
+          setStorageError(null);
+        } catch {
+          setStorageError(messages.analyzer.storageFailed);
+          diff = null;
+        }
+
+        setData({
+          analysis,
+          followerTimestamps: followers.timestamps,
+          followingTimestamps: following.timestamps,
+          savedAt,
+          diff,
+        });
+      } catch (e) {
+        setError({
+          fileName: file.name,
+          message: e instanceof Error ? e.message : messages.analyzer.errors.parseFailed,
+        });
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [trackSnapshots],
+  );
+
+  const toggleTracking = useCallback(async (enabled: boolean) => {
     setTrackSnapshotsState(enabled);
     try {
       await setTrackSnapshots(enabled);
-      setIndexedDbError(null);
-      if (enabled) {
-        const snap = await getLatestSnapshot();
-        setLastSnapshotSavedAt(snap?.savedAt ?? null);
-      } else {
-        setLastSnapshotSavedAt(null);
-      }
     } catch {
-      setTrackSnapshotsState(previous);
-      setIndexedDbError(messages.analyzer.indexedDbFailed);
+      setTrackSnapshotsState(!enabled);
+      setStorageError(messages.analyzer.storageFailed);
     }
-  }, [trackSnapshots]);
+  }, []);
 
-  const runAnalysisFromArchive = useCallback(async (file: File) => {
-    setState({ status: AnalyzerLoadStatus.Loading });
-    setLastExportDiff(null);
-    setArchiveName(file.name);
-    setSelectedBasenames([]);
-
+  const deleteData = useCallback(async () => {
     try {
-      const extracted = await extractFollowGraphFromExportArchive(file);
-      setSelectedBasenames(extracted.selectedBasenames);
-
-      let followingJson: unknown[];
-      let followersJson: unknown[];
-      try {
-        followingJson = parseJsonTexts(extracted.followingJsonTexts);
-        followersJson = parseJsonTexts(extracted.followersJsonTexts);
-      } catch {
-        setState({
-          status: AnalyzerLoadStatus.Error,
-          message: messages.analyzer.errors.parseFailed,
-        });
-        return;
-      }
-
-      const followingRaw: string[] = [];
-      const followingTs: TimestampedUser[] = [];
-      for (const json of followingJson) {
-        followingRaw.push(...extractUsernamesFromInstagramJson(json));
-        followingTs.push(...extractTimestampedUsersFromInstagramJson(json));
-      }
-
-      const followersRaw: string[] = [];
-      const followersTs: TimestampedUser[] = [];
-      for (const json of followersJson) {
-        followersRaw.push(...extractUsernamesFromInstagramJson(json));
-        followersTs.push(...extractTimestampedUsersFromInstagramJson(json));
-      }
-
-      if (followingRaw.length === 0 || followersRaw.length === 0) {
-        setState({
-          status: AnalyzerLoadStatus.Error,
-          message: messages.analyzer.errors.noUsernames,
-        });
-        return;
-      }
-
-      const analysis = analyzeFollowingFollowers(followingRaw, followersRaw);
-      const followingSet = new Set(followingRaw);
-      const followersSet = new Set(followersRaw);
-      const uniqueFollowing = [...followingSet].sort();
-      const uniqueFollowers = [...followersSet].sort();
-      const savedAt = new Date().toISOString();
-
-      try {
-        let diff: ExportDiff | null = null;
-        if (trackSnapshots) {
-          const prev = await getLatestSnapshot();
-          diff = computeExportDiff(
-            prev,
-            followingSet,
-            followersSet,
-            analysis,
-            uniqueFollowing,
-            uniqueFollowers,
-          );
-        }
-
-        await setLatestSnapshot({
-          following: uniqueFollowing,
-          followers: uniqueFollowers,
-          savedAt,
-          analysis,
-          followerTimestamps: followersTs,
-          followingTimestamps: followingTs,
-          exportDiff: diff?.hadBaseline ? diff : undefined,
-        });
-
-        setIndexedDbError(null);
-        if (trackSnapshots && diff) {
-          setLastExportDiff(diff);
-          setLastSnapshotSavedAt(savedAt);
-        } else {
-          setLastExportDiff(null);
-          setLastSnapshotSavedAt(null);
-        }
-      } catch {
-        setIndexedDbError(messages.analyzer.indexedDbFailed);
-        setLastExportDiff(null);
-      }
-
-      setFollowerTimestamps(followersTs);
-      setFollowingTimestamps(followingTs);
-      setState({ status: AnalyzerLoadStatus.Ready, analysis });
-    } catch (e) {
-      const message =
-        e instanceof Error ? e.message : messages.analyzer.errors.parseFailed;
-      setState({ status: AnalyzerLoadStatus.Error, message });
+      await clearAllData();
+      setData(null);
+      setError(null);
+      setStorageError(null);
+      setTrackSnapshotsState(true);
+    } catch {
+      setStorageError(messages.analyzer.storageFailed);
     }
-  }, [trackSnapshots]);
-
-  const handleArchiveChange = useCallback(
-    (files: FileList | null) => {
-      const file = files?.item(0) ?? null;
-      if (!file) {
-        setArchiveName(null);
-        setSelectedBasenames([]);
-        return;
-      }
-      void runAnalysisFromArchive(file);
-    },
-    [runAnalysisFromArchive],
-  );
-
-  const hasArchive = Boolean(archiveName);
+  }, []);
 
   return {
-    state,
-    archiveName,
-    selectedBasenames,
+    data,
+    busy,
+    error,
+    storageError,
+    setStorageError,
     trackSnapshots,
-    lastExportDiff,
-    lastSnapshotSavedAt,
-    indexedDbError,
-    followerTimestamps,
-    followingTimestamps,
-    markNewFromDiff,
-    hasArchive,
-    setIndexedDbError,
-    handleTrackToggle,
-    handleArchiveChange,
+    loadArchive,
+    toggleTracking,
+    deleteData,
   };
 }

@@ -20,7 +20,7 @@ Runs entirely client-side: files never leave the browser (IndexedDB and localSto
 
 ## Operating Context
 
-Users obtain an Instagram “Followers and following” JSON export zip (app or Accounts Centre) and drop that Export Archive in the app. The browser extracts allowlisted files under `connections/followers_and_following/` (`following.json`, `followers*.json`). Full account dumps are out of scope (20 MB size cap). The app includes an in-product export tutorial and a guided tour. Analysis, review checkmarks, and prior export snapshots stay on the device.
+Users obtain an Instagram “Followers and following” JSON export zip (app or Accounts Centre) and drop that Export Archive in the app. The browser extracts allowlisted files under `connections/followers_and_following/` (`following.json`, `followers*.json`). Full account dumps are out of scope (20 MB size cap). The app includes an in-product export tutorial and a three-step explainer on the empty screen. Analysis, review checkmarks, and prior export snapshots stay on the device.
 
 ## Capabilities and Constraints
 
@@ -51,6 +51,6 @@ Users obtain an Instagram “Followers and following” JSON export zip (app or 
 
 1. Privacy is non-negotiable: analysis stays on-device; never imply uploads or accounts.
 2. Job-first clarity: help users clean following and spot unfollowers with minimal friction.
-3. Convenience over ceremony: drop archive → results → review, with tutorial/tour only when needed.
+3. Convenience over ceremony: drop archive → results → review, with the tutorial only when needed.
 4. Honesty over marketing: don’t invent proof, languages, or compliance claims.
 5. Preserve export fidelity: Instagram JSON paths and formats are the source of truth.
